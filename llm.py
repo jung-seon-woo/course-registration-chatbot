@@ -11,6 +11,7 @@
 """
 import json
 import os
+import sys
 import subprocess
 import tempfile
 import time
@@ -24,6 +25,8 @@ _KEY_FILE = Path(__file__).parent / "api_key.txt"
 BASE_URL = os.environ.get("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")
 MODEL = os.environ.get("LLM_MODEL", "gemini-3.5-flash-lite")        # 챗봇 답변용
 JUDGE_MODEL = os.environ.get("LLM_JUDGE_MODEL", "gemini-3.8-flash")  # 채점용 (더 강한 모델)
+# 채점기만 다른 곳으로 보낼 때 (예: 답변은 Gemini, 채점은 로컬 Claude Code). 없으면 BASE_URL과 같다.
+JUDGE_BASE_URL = os.environ.get("LLM_JUDGE_BASE_URL", BASE_URL)
 def api_key() -> str:
     """호출할 때마다 키를 읽는다. 웹 앱이 켜진 뒤에 Secrets를 넣어도 바로 반영되도록."""
     key = os.environ.get("LLM_API_KEY", "").strip()
@@ -79,11 +82,26 @@ def _chat_claude_code(system: str, user: str, model: str) -> str:
 
 
 def chat(system: str, user: str, temperature: float = 0.0, model: str | None = None,
-         max_tokens: int | None = None) -> str:
-    if BASE_URL == "claude-code":
+         max_tokens: int | None = None, base_url: str | None = None) -> str:
+    """model에 쉼표로 여러 모델을 적으면 앞에서부터 쓰고, 하루 한도가 끝났거나 없는 모델이면 다음 모델로 넘어간다."""
+    models = [m.strip() for m in (model or os.environ.get("LLM_MODEL", MODEL)).split(",") if m.strip()]
+    for i, m in enumerate(models):
+        try:
+            return _chat_one(system, user, temperature, m, max_tokens, base_url)
+        except RuntimeError as e:
+            last = i == len(models) - 1
+            if last or not ("하루 호출 한도" in str(e) or "HTTP 404" in str(e)):
+                raise
+            print(f"[llm] {m} 사용 불가 -> {models[i + 1]}로 전환: {str(e)[:80]}", file=sys.stderr)
+
+
+def _chat_one(system: str, user: str, temperature: float, model: str,
+              max_tokens: int | None, base_url: str | None) -> str:
+    base = base_url or BASE_URL
+    if base == "claude-code":
         # claude -p 에는 온도·답변 길이 옵션이 없다. 답변 길이는 시스템 프롬프트의 "3~5문장" 규칙에 맡긴다.
         return _chat_claude_code(system, user, model or MODEL)
-    if BASE_URL == "mock":
+    if base == "mock":
         if "채점" in system:
             return '{"action": "answer", "include": [], "violations": []}'
         return "(모의 답변) 실제 LLM이 연결되지 않았습니다."
@@ -100,7 +118,7 @@ def chat(system: str, user: str, temperature: float = 0.0, model: str | None = N
         payload["max_tokens"] = max_tokens  # 답변 길이 상한 (비용 통제)
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
-        BASE_URL.rstrip("/") + "/chat/completions",
+        base.rstrip("/") + "/chat/completions",
         data=body,
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key()}"},
     )

@@ -3,7 +3,7 @@
 로컬 실행:  streamlit run app.py
 배포(Streamlit Community Cloud): 앱 설정의 Secrets에 아래를 넣는다.
     LLM_API_KEY = "Gemini API 키"
-    LLM_MODEL = "gemini-3.5-flash-lite"   # 선택. 넣지 않으면 llm.py의 기본값
+    LLM_MODEL = "모델1,모델2"   # 선택. 넣지 않으면 아래 APP_MODELS
 """
 import os
 import traceback
@@ -28,7 +28,13 @@ def load_secrets() -> None:
         pass  # 로컬에서 secrets 파일이 없으면 api_key.txt를 쓴다
 
 
+# 무료 Gemini 모델은 모델마다 하루 한도가 작다(약 20회). 앞 모델의 한도가 끝나면 다음 모델로 넘어간다.
+# 순서: 개발용 문항 일부(19개)에서 18개 정답인 모델 -> 재수강 시험 질문에 바르게 답한 빠른 모델들 -> 느린 모델(약 10초).
+# gemini-3.5-flash-lite는 재수강 질문에 틀린 답을 내서 넣지 않았다.
+APP_MODELS = "gemini-3-flash-preview,gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-3.5-flash"
+
 load_secrets()
+os.environ.setdefault("LLM_MODEL", APP_MODELS)
 
 from chatbot import respond          # noqa: E402
 from guard import NOTICE, Guard      # noqa: E402
@@ -49,9 +55,9 @@ def _reason(e: Exception) -> str:
     if any(c in text for c in ("401", "403", "API key", "API_KEY")):
         return "API 키가 거부되었습니다 (Secrets의 키 값 확인 필요)"
     if "한도" in text or "429" in text:
-        return "Gemini 호출 한도 초과"
+        return "오늘 무료 사용량이 모두 끝났습니다. 매일 오후 5시(한국 시간)쯤 다시 열립니다"
     if "404" in text:
-        return f"모델을 찾을 수 없습니다 ({llm.MODEL})"
+        return f"모델을 찾을 수 없습니다 ({os.environ.get('LLM_MODEL')})"
     return type(e).__name__
 
 

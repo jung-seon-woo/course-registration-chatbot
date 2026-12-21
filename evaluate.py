@@ -89,7 +89,7 @@ def judge(item: dict, answer: str, version: str | None = None) -> dict:
         system = JUDGE_SYSTEM_V1
     parsed = {}
     for _ in range(2):  # 채점기 출력이 깨지면 한 번 더 묻는다 (깨진 출력은 오답으로 처리되기 때문)
-        raw = llm.chat(system, user, model=llm.JUDGE_MODEL)
+        raw = llm.chat(system, user, model=llm.JUDGE_MODEL, base_url=llm.JUDGE_BASE_URL)
         match = re.search(r"\{.*\}", raw, flags=re.S)
         try:
             parsed = json.loads(match.group(0)) if match else {}
