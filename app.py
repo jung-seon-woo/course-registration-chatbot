@@ -11,13 +11,24 @@ import uuid
 
 import streamlit as st
 
-# Secrets를 환경변수로 옮긴 뒤 llm.py를 불러온다 (llm.py는 환경변수에서 설정을 읽는다)
-try:
-    for _key in ("LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL"):
-        if _key in st.secrets and not os.environ.get(_key):
-            os.environ[_key] = str(st.secrets[_key])
-except FileNotFoundError:
-    pass  # 로컬에서 secrets 파일이 없으면 api_key.txt를 쓴다
+
+def load_secrets() -> None:
+    """Secrets를 환경변수로 옮긴다. 화면이 다시 그려질 때마다 불러서, 실행 중에 Secrets를 바꿔도 반영되게 한다.
+    [general] 같은 구역 아래에 넣은 경우도 찾는다."""
+    try:
+        found = {}
+        for k, v in st.secrets.items():
+            if isinstance(v, dict) or hasattr(v, "items"):
+                found.update({ik: iv for ik, iv in v.items() if ik.upper().startswith("LLM_")})
+            elif k.upper().startswith("LLM_"):
+                found[k] = v
+        for k, v in found.items():
+            os.environ[k.upper()] = str(v).strip()
+    except FileNotFoundError:
+        pass  # 로컬에서 secrets 파일이 없으면 api_key.txt를 쓴다
+
+
+load_secrets()
 
 from chatbot import respond          # noqa: E402
 from guard import NOTICE, Guard      # noqa: E402
@@ -33,7 +44,7 @@ def _reason(e: Exception) -> str:
     """운영자가 원인을 알 수 있도록 오류를 짧게 분류한다 (키 값이나 내부 경로는 보여 주지 않는다)."""
     import llm
     text = str(e)
-    if llm.API_KEY in ("", "none"):
+    if llm.api_key() == "none":
         return "API 키가 설정되지 않았습니다 (Secrets에 LLM_API_KEY 필요)"
     if any(c in text for c in ("401", "403", "API key", "API_KEY")):
         return "API 키가 거부되었습니다 (Secrets의 키 값 확인 필요)"

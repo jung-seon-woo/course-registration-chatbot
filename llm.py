@@ -24,9 +24,12 @@ _KEY_FILE = Path(__file__).parent / "api_key.txt"
 BASE_URL = os.environ.get("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")
 MODEL = os.environ.get("LLM_MODEL", "gemini-3.5-flash-lite")        # 챗봇 답변용
 JUDGE_MODEL = os.environ.get("LLM_JUDGE_MODEL", "gemini-3.8-flash")  # 채점용 (더 강한 모델)
-API_KEY = os.environ.get("LLM_API_KEY") or (
-    _KEY_FILE.read_text(encoding="utf-8-sig").strip() if _KEY_FILE.exists() else "none"
-)
+def api_key() -> str:
+    """호출할 때마다 키를 읽는다. 웹 앱이 켜진 뒤에 Secrets를 넣어도 바로 반영되도록."""
+    key = os.environ.get("LLM_API_KEY", "").strip()
+    if not key and _KEY_FILE.exists():
+        key = _KEY_FILE.read_text(encoding="utf-8-sig").strip()
+    return key or "none"
 # 무료 등급의 분당 호출 한도를 넘지 않도록 호출 사이에 두는 최소 간격(초)
 MIN_INTERVAL = float(os.environ.get("LLM_MIN_INTERVAL", "2"))
 _last_call = 0.0
@@ -99,7 +102,7 @@ def chat(system: str, user: str, temperature: float = 0.0, model: str | None = N
     req = urllib.request.Request(
         BASE_URL.rstrip("/") + "/chat/completions",
         data=body,
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {API_KEY}"},
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key()}"},
     )
     last_error = None
     global _last_call
