@@ -36,7 +36,7 @@ APP_MODELS = "gemini-3-flash-preview,gemini-flash-lite-latest,gemini-3.1-flash-l
 load_secrets()
 os.environ.setdefault("LLM_MODEL", APP_MODELS)
 
-from chatbot import respond          # noqa: E402
+import chatbot                        # noqa: E402,F401  (설정 확인용으로 먼저 불러 둔다)
 from guard import NOTICE, Guard      # noqa: E402
 
 VARIANT = "full-kb4"  # 골든셋 실험으로 채택한 구성
@@ -76,7 +76,12 @@ st.set_page_config(page_title="수강신청 안내 챗봇", page_icon="🎓")
 @st.cache_resource
 def get_guard() -> Guard:
     # 모든 이용자가 하나의 보안 층을 공유한다 (서비스 전체 하루 상한, 답변 재사용이 이용자 사이에 적용되도록)
-    return Guard(respond)
+    # respond를 직접 넘기면, 처음 켜질 때의 모듈(그때의 키·설정)을 계속 붙들고 있게 된다.
+    # 매번 현재 불러온 chatbot 모듈의 respond를 찾아 부르도록 한 단계 감싼다.
+    def call(question: str, variant: str) -> dict:
+        import chatbot
+        return chatbot.respond(question, variant)
+    return Guard(call)
 
 
 guard = get_guard()
