@@ -6,6 +6,7 @@
     LLM_MODEL = "gemini-3.5-flash-lite"   # 선택. 넣지 않으면 llm.py의 기본값
 """
 import os
+import traceback
 import uuid
 
 import streamlit as st
@@ -27,6 +28,21 @@ EXAMPLES = [
     "B0 받은 과목 재수강할 수 있나요?",
     "18학점 꽉 채운 상태에서 대기를 걸어놨어요. 자리 나면 들어가지나요?",
 ]
+
+def _reason(e: Exception) -> str:
+    """운영자가 원인을 알 수 있도록 오류를 짧게 분류한다 (키 값이나 내부 경로는 보여 주지 않는다)."""
+    import llm
+    text = str(e)
+    if llm.API_KEY in ("", "none"):
+        return "API 키가 설정되지 않았습니다 (Secrets에 LLM_API_KEY 필요)"
+    if any(c in text for c in ("401", "403", "API key", "API_KEY")):
+        return "API 키가 거부되었습니다 (Secrets의 키 값 확인 필요)"
+    if "한도" in text or "429" in text:
+        return "Gemini 호출 한도 초과"
+    if "404" in text:
+        return f"모델을 찾을 수 없습니다 ({llm.MODEL})"
+    return type(e).__name__
+
 
 st.set_page_config(page_title="수강신청 안내 챗봇", page_icon="🎓")
 
@@ -80,7 +96,10 @@ if question:
                 answer = result["answer"]
                 if result["pii_masked"]:
                     answer += f"\n\n_입력하신 {', '.join(result['pii_masked'])}은(는) 가린 뒤 처리했습니다._"
-            except Exception:
+            except Exception as e:
+                # 원인은 서버 로그(Manage app -> Logs)에 남긴다. 키 값은 오류 문구에 들어 있지 않다.
+                traceback.print_exc()
                 answer = "지금은 답변을 만들 수 없습니다. 잠시 후 다시 시도하거나 학사팀(02-000-1234)으로 문의해 주세요."
+                answer += f"\n\n_원인: {_reason(e)}_"
         st.markdown(answer)
     st.session_state.messages.append({"role": "assistant", "content": answer})
