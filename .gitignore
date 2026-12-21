@@ -1,0 +1,12 @@
+# 비밀값: 절대 올리지 않는다
+api_key.txt
+.streamlit/secrets.toml
+.env
+
+# 실행 중 생기는 파일
+__pycache__/
+logs/
+*.log
+
+# 사람이 직접 채점한 검토 시트 (개인 작업물)
+judge_review.xlsx

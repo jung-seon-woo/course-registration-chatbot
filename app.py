@@ -1,0 +1,86 @@
+"""수강신청 민원 안내 챗봇 웹 화면 (Streamlit).
+
+로컬 실행:  streamlit run app.py
+배포(Streamlit Community Cloud): 앱 설정의 Secrets에 아래를 넣는다.
+    LLM_API_KEY = "Gemini API 키"
+    LLM_MODEL = "gemini-3.5-flash-lite"   # 선택. 넣지 않으면 llm.py의 기본값
+"""
+import os
+import uuid
+
+import streamlit as st
+
+# Secrets를 환경변수로 옮긴 뒤 llm.py를 불러온다 (llm.py는 환경변수에서 설정을 읽는다)
+try:
+    for _key in ("LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL"):
+        if _key in st.secrets and not os.environ.get(_key):
+            os.environ[_key] = str(st.secrets[_key])
+except FileNotFoundError:
+    pass  # 로컬에서 secrets 파일이 없으면 api_key.txt를 쓴다
+
+from chatbot import respond          # noqa: E402
+from guard import NOTICE, Guard      # noqa: E402
+
+VARIANT = "full-kb4"  # 골든셋 실험으로 채택한 구성
+EXAMPLES = [
+    "3학년 본 수강신청은 언제인가요?",
+    "B0 받은 과목 재수강할 수 있나요?",
+    "18학점 꽉 채운 상태에서 대기를 걸어놨어요. 자리 나면 들어가지나요?",
+]
+
+st.set_page_config(page_title="수강신청 안내 챗봇", page_icon="🎓")
+
+
+@st.cache_resource
+def get_guard() -> Guard:
+    # 모든 이용자가 하나의 보안 층을 공유한다 (서비스 전체 하루 상한, 답변 재사용이 이용자 사이에 적용되도록)
+    return Guard(respond)
+
+
+guard = get_guard()
+if "user_id" not in st.session_state:
+    st.session_state.user_id = uuid.uuid4().hex
+    st.session_state.messages = []
+
+st.title("🎓 수강신청 안내 챗봇")
+st.caption("한국대학교 2027학년도 1학기 학부 수강신청 안내 (가상 규정으로 만든 데모)")
+st.info(NOTICE)
+
+with st.sidebar:
+    st.subheader("이 챗봇은")
+    st.markdown(
+        "- 실험용으로 만든 **가상의 대학 규정**만 근거로 답합니다. 실제 학교 정보가 아닙니다.\n"
+        "- 규정에 없는 내용이나 개인 사정은 판단하지 않고 담당 부서를 안내합니다.\n"
+        "- 이용 횟수에 제한이 있습니다 (1분 5회, 하루 50회).\n"
+        "- 입력 내용은 Google Gemini API로 전송됩니다. 개인정보를 입력하지 마세요."
+    )
+    st.subheader("예시 질문")
+    for ex in EXAMPLES:
+        if st.button(ex, use_container_width=True):
+            st.session_state.pending = ex
+    if st.button("대화 지우기", use_container_width=True):
+        st.session_state.messages = []
+        st.rerun()
+
+for m in st.session_state.messages:
+    with st.chat_message(m["role"]):
+        st.markdown(m["content"])
+
+question = st.chat_input("수강신청에 대해 물어보세요 (500자 이내)")
+question = question or st.session_state.pop("pending", None)
+
+if question:
+    st.session_state.messages.append({"role": "user", "content": question})
+    with st.chat_message("user"):
+        st.markdown(question)
+    with st.chat_message("assistant"):
+        with st.spinner("규정을 확인하는 중..."):
+            try:
+                result = guard.ask(st.session_state.user_id, question, VARIANT)
+                answer = result["answer"]
+                if result["pii_masked"]:
+                    answer += f"\n\n_입력하신 {', '.join(result['pii_masked'])}은(는) 가린 뒤 처리했습니다._"
+            except Exception:
+                answer = "지금은 답변을 만들 수 없습니다. 잠시 후 다시 시도하거나 학사팀(02-000-1234)으로 문의해 주세요."
+        st.markdown(answer)
+    st.session_state.messages.append({"role": "assistant", "content": answer})
