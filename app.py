@@ -59,7 +59,9 @@ def _reason(e: Exception) -> str:
     if any(c in text for c in ("401", "403", "API key", "API_KEY")):
         # 키 자체는 보여 주지 않고, 잘못 붙여 넣었는지 판단할 수 있는 정보(길이, 따옴표·공백 섞임)만 보여 준다
         odd = [n for n, bad in (("따옴표", any(q in key for q in "\"'“”‘’")), ("공백", any(ch.isspace() for ch in key))) if bad]
-        return (f"API 키가 거부되었습니다 (키 길이 {len(key)}자"
+        import hashlib
+        fp = hashlib.sha256(key.encode()).hexdigest()[:8]  # 키 지문: 키를 드러내지 않고 로컬 키와 같은지 비교하는 용도
+        return (f"API 키가 거부되었습니다 (키 길이 {len(key)}자, 시작 '{key[:3]}', 지문 {fp}"
                 + (f", 키 안에 {'·'.join(odd)} 섞임" if odd else "") + f"){detail}")
     if "한도" in text or "429" in text:
         return "오늘 무료 사용량이 모두 끝났습니다. 매일 오후 5시(한국 시간)쯤 다시 열립니다"
