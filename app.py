@@ -52,13 +52,20 @@ def _reason(e: Exception) -> str:
     text = str(e)
     if llm.api_key() == "none":
         return "API 키가 설정되지 않았습니다 (Secrets에 LLM_API_KEY 필요)"
+    import re
+    google_msg = re.search(r'"message":\s*"([^"]{0,160})', text)
+    detail = f" / Google 응답: {google_msg.group(1)}" if google_msg else ""
+    key = llm.api_key()
     if any(c in text for c in ("401", "403", "API key", "API_KEY")):
-        return "API 키가 거부되었습니다 (Secrets의 키 값 확인 필요)"
+        # 키 자체는 보여 주지 않고, 잘못 붙여 넣었는지 판단할 수 있는 정보(길이, 따옴표·공백 섞임)만 보여 준다
+        odd = [n for n, bad in (("따옴표", any(q in key for q in "\"'“”‘’")), ("공백", any(ch.isspace() for ch in key))) if bad]
+        return (f"API 키가 거부되었습니다 (키 길이 {len(key)}자"
+                + (f", 키 안에 {'·'.join(odd)} 섞임" if odd else "") + f"){detail}")
     if "한도" in text or "429" in text:
         return "오늘 무료 사용량이 모두 끝났습니다. 매일 오후 5시(한국 시간)쯤 다시 열립니다"
     if "404" in text:
         return f"모델을 찾을 수 없습니다 ({os.environ.get('LLM_MODEL')})"
-    return type(e).__name__
+    return f"{type(e).__name__}{detail}"
 
 
 st.set_page_config(page_title="수강신청 안내 챗봇", page_icon="🎓")
